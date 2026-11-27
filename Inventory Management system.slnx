@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="../WinFormsApp1/WinFormsApp1.csproj" Id="9f96c3c2-cbc2-4e44-9376-204b25b09588" />
   <Project Path="Inventory Management system.csproj" />
 </Solution>
