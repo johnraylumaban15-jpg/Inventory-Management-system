@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using InventoryApp.DL;
+using InventoryApp.Models;
 
 namespace InventoryApp.BL;
 
@@ -14,134 +15,121 @@ public class AuthBL
         _authDL = authDL;
     }
 
-    public (bool Success, string Message) SignUp(
-        string fullName,
-        string username,
-        string password,
-        string role)
+    public (bool Success, string Message, User? User) SignIn(string username, string password)
     {
-        string trimmedName = fullName.Trim();
-        string trimmedUser = username.Trim();
-        string normalizedRole = string.Equals(role.Trim(), "Admin", StringComparison.OrdinalIgnoreCase)
-            ? "Admin"
-            : "Staff";
+        username = username.Trim();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+            return (false, "Username and password are required.", null);
 
-        if (string.IsNullOrWhiteSpace(trimmedName))
+        User? user = _authDL.GetUserByUsername(username);
+        if (user is null)
+            return (false, "Invalid username or password.", null);
+
+        string inputHash = HashPassword(password);
+        if (!string.Equals(user.PasswordHash, inputHash, StringComparison.OrdinalIgnoreCase))
+            return (false, "Invalid username or password.", null);
+
+        return (true, $"Welcome, {user.FullName}!", user);
+    }
+
+    public (bool Success, string Message) SignUp(string fullName, string username, string password, string role)
+    {
+        fullName = fullName.Trim();
+        username = username.Trim();
+        role = string.IsNullOrWhiteSpace(role) ? "Staff" : role.Trim();
+
+        if (string.IsNullOrWhiteSpace(fullName))
             return (false, "Full name is required.");
 
-        if (string.IsNullOrWhiteSpace(trimmedUser))
+        if (string.IsNullOrWhiteSpace(username))
             return (false, "Username is required.");
 
-        if (string.IsNullOrWhiteSpace(password) || password.Length < 6)
+        if (password.Length < 6)
             return (false, "Password must be at least 6 characters.");
 
-        if (_authDL.UsernameExists(trimmedUser))
+        if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            role = "Staff";
+        }
+
+        if (_authDL.UsernameExists(username))
             return (false, "Username already exists.");
 
-        var user = new User
+        var newUser = new User
         {
-            FullName = trimmedName,
-            Username = trimmedUser,
-            PasswordHash = ComputeSha256Hash(password),
-            Role = normalizedRole
+            FullName = fullName,
+            Username = username,
+            PasswordHash = HashPassword(password),
+            Role = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ? "Admin" : "Staff"
         };
 
-        bool created = _authDL.CreateUser(user);
+        bool created = _authDL.CreateUser(newUser);
         return created
-            ? (true, "Account created successfully.")
+            ? (true, "Account created successfully. You can now log in.")
             : (false, "Failed to create account.");
     }
 
-    public (bool Success, string Message, User? User) SignIn(string username, string password)
+    public (bool Success, string Message, User? UpdatedUser) UpdateProfile(User currentUser, string newFullName, string newUsername)
     {
-        string trimmedUser = username.Trim();
-        if (string.IsNullOrWhiteSpace(trimmedUser) || string.IsNullOrWhiteSpace(password))
-            return (false, "Please enter both username and password.", null);
+        newFullName = newFullName.Trim();
+        newUsername = newUsername.Trim();
 
-        User? user = _authDL.GetUserByUsername(trimmedUser);
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
-            return (false, "Invalid username or password.", null);
-
-        if (!VerifySha256(password, user.PasswordHash))
-            return (false, "Invalid username or password.", null);
-
-        return (true, "Login successful.", user);
-    }
-
-    public (bool Success, string Message, User? UpdatedUser) UpdateProfile(
-        User currentUser,
-        string newFullName,
-        string newUsername)
-    {
-        string trimmedName = newFullName.Trim();
-        string trimmedUser = newUsername.Trim();
-
-        if (string.IsNullOrWhiteSpace(trimmedName))
+        if (string.IsNullOrWhiteSpace(newFullName))
             return (false, "Full name is required.", null);
 
-        if (string.IsNullOrWhiteSpace(trimmedUser))
+        if (string.IsNullOrWhiteSpace(newUsername))
             return (false, "Username is required.", null);
 
-        bool saved = _authDL.UpdateProfile(currentUser.Id, trimmedName, trimmedUser);
-        if (!saved)
-            return (false, "Failed to update profile in the database.", null);
+        bool updated = _authDL.UpdateProfile(currentUser.Id, newFullName, newUsername);
+        if (!updated)
+            return (false, "Username is already taken or account was not found.", null);
 
-        var updated = new User
-        {
-            Id = currentUser.Id,
-            FullName = trimmedName,
-            Username = trimmedUser,
-            Role = currentUser.Role
-        };
-
-        return (true, "Profile updated successfully.", updated);
+        User? refreshed = _authDL.GetUserById(currentUser.Id);
+        return (true, "Profile updated successfully.", refreshed);
     }
 
-    public (bool Success, string Message) ChangePassword(
-        int userId,
-        string currentPassword,
-        string newPassword,
-        string confirmPassword)
+    public (bool Success, string Message) UpdateAvatarPath(int userId, string? avatarPath)
     {
-        if (string.IsNullOrWhiteSpace(currentPassword) ||
-            string.IsNullOrWhiteSpace(newPassword) ||
-            string.IsNullOrWhiteSpace(confirmPassword))
-        {
-            return (false, "Please fill in all password fields.");
-        }
+        User? user = _authDL.GetUserById(userId);
+        if (user is null)
+            return (false, "User account not found.");
+
+        user.AvatarPath = avatarPath;
+        bool saved = _authDL.UpdateUser(user);
+        return saved
+            ? (true, "Profile picture saved.")
+            : (false, "Failed to save profile picture.");
+    }
+
+    public (bool Success, string Message) ChangePassword(int userId, string currentPassword, string newPassword, string confirmNewPassword)
+    {
+        if (string.IsNullOrWhiteSpace(currentPassword))
+            return (false, "Current password is required.");
 
         if (newPassword.Length < 6)
             return (false, "New password must be at least 6 characters.");
 
-        if (newPassword != confirmPassword)
-            return (false, "New password and confirmation do not match.");
+        if (newPassword != confirmNewPassword)
+            return (false, "New passwords do not match.");
 
         User? user = _authDL.GetUserById(userId);
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash) || !VerifySha256(currentPassword, user.PasswordHash))
+        if (user is null)
+            return (false, "User account not found.");
+
+        string currentHash = HashPassword(currentPassword);
+        if (!string.Equals(user.PasswordHash, currentHash, StringComparison.OrdinalIgnoreCase))
             return (false, "Current password is incorrect.");
 
-        string newHash = ComputeSha256Hash(newPassword);
-        bool updated = _authDL.UpdatePasswordHash(userId, newHash);
-
+        bool updated = _authDL.UpdatePasswordHash(userId, HashPassword(newPassword));
         return updated
             ? (true, "Password updated successfully.")
-            : (false, "Failed to update password in the database.");
+            : (false, "Failed to update password.");
     }
 
-    private static string ComputeSha256Hash(string input)
+    private static string HashPassword(string password)
     {
-        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(password));
         return Convert.ToHexString(bytes);
-    }
-
-    private static bool VerifySha256(string plainPassword, string storedHash)
-    {
-        byte[] computedBytes = Encoding.UTF8.GetBytes(ComputeSha256Hash(plainPassword));
-        byte[] storedBytes = Encoding.UTF8.GetBytes(storedHash.Trim());
-
-        if (computedBytes.Length != storedBytes.Length)
-            return false;
-
-        return CryptographicOperations.FixedTimeEquals(computedBytes, storedBytes);
     }
 }

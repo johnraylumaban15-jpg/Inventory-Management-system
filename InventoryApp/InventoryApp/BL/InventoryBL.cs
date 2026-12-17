@@ -1,13 +1,19 @@
 ﻿using System.Collections.Generic;
+using InventoryApp.DL;
+using InventoryApp.Models;
 
 namespace InventoryApp.BL;
 
 public class InventoryBL
 {
-    private readonly List<InventoryItem> _items = new();
-    private int _nextId = 1;
+    private readonly InventoryDL _inventoryDL;
 
-    public List<InventoryItem> GetAllItems() => new List<InventoryItem>(_items);
+    public InventoryBL(InventoryDL inventoryDL)
+    {
+        _inventoryDL = inventoryDL;
+    }
+
+    public List<InventoryItem> GetAllItems() => _inventoryDL.GetAllItems();
 
     public (bool Success, string Message) AddItem(string name, int quantity, decimal price)
     {
@@ -21,15 +27,17 @@ public class InventoryBL
         if (price < 0)
             return (false, "Price cannot be negative.");
 
-        _items.Add(new InventoryItem
+        var item = new InventoryItem
         {
-            Id = _nextId++,
             Name = name,
             Quantity = quantity,
             Price = price
-        });
+        };
 
-        return (true, "Item added.");
+        bool created = _inventoryDL.AddItem(item);
+        return created
+            ? (true, "Item added.")
+            : (false, "Failed to add item.");
     }
 
     public (bool Success, string Message) UpdateStock(int id, int newQuantity)
@@ -40,16 +48,10 @@ public class InventoryBL
         if (newQuantity < 0)
             return (false, "Quantity cannot be negative.");
 
-        foreach (var item in _items)
-        {
-            if (item.Id == id)
-            {
-                item.Quantity = newQuantity;
-                return (true, "Stock updated.");
-            }
-        }
-
-        return (false, "Item not found.");
+        bool updated = _inventoryDL.UpdateStock(id, newQuantity);
+        return updated
+            ? (true, "Stock updated.")
+            : (false, "Item not found.");
     }
 
     public (bool Success, string Message) DeleteItem(int id)
@@ -57,15 +59,9 @@ public class InventoryBL
         if (id <= 0)
             return (false, "Select or enter a valid Item ID.");
 
-        for (int i = 0; i < _items.Count; i++)
-        {
-            if (_items[i].Id == id)
-            {
-                _items.RemoveAt(i);
-                return (true, "Item deleted.");
-            }
-        }
-
-        return (false, "Item not found.");
+        bool deleted = _inventoryDL.DeleteItem(id);
+        return deleted
+            ? (true, "Item deleted.")
+            : (false, "Item not found.");
     }
 }

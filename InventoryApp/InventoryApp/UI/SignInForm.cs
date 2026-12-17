@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using InventoryApp.BL;
+using InventoryApp.Models;
 
 namespace InventoryApp.UI;
 
@@ -199,19 +200,19 @@ public partial class SignInForm : Form
         using var duneMid = new SolidBrush(Color.FromArgb(62, 42, 128));
         using var duneFront = new SolidBrush(Color.FromArgb(28, 22, 52));
 
-        var wave1 = new GraphicsPath();
+        using var wave1 = new GraphicsPath();
         wave1.AddBezier(new Point(-30, 305), new Point(120, 180), new Point(260, 220), new Point(460, 145));
         wave1.AddLine(460, 580, -30, 580);
         wave1.CloseFigure();
         g.FillPath(duneBack, wave1);
 
-        var wave2 = new GraphicsPath();
+        using var wave2 = new GraphicsPath();
         wave2.AddBezier(new Point(-30, 355), new Point(150, 240), new Point(290, 305), new Point(460, 230));
         wave2.AddLine(460, 580, -30, 580);
         wave2.CloseFigure();
         g.FillPath(duneMid, wave2);
 
-        var wave3 = new GraphicsPath();
+        using var wave3 = new GraphicsPath();
         wave3.AddBezier(new Point(-30, 405), new Point(130, 320), new Point(275, 380), new Point(460, 320));
         wave3.AddLine(460, 580, -30, 580);
         wave3.CloseFigure();

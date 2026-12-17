@@ -1,4 +1,6 @@
-﻿namespace InventoryApp.BL;
+﻿using System;
+
+namespace InventoryApp.Models;
 
 public class User
 {
@@ -6,7 +8,8 @@ public class User
     public string FullName { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
-    public string Role { get; set; } = string.Empty;
+    public string Role { get; set; } = "Staff";
+    public string? AvatarPath { get; set; }
 }
 
 public class InventoryItem

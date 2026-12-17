@@ -15,7 +15,9 @@ internal static class Program
 
         var authDL = new AuthDL();
         var authBL = new AuthBL(authDL);
-        var inventoryBL = new InventoryBL();
+
+        var inventoryDL = new InventoryDL();
+        var inventoryBL = new InventoryBL(inventoryDL);
 
         Application.Run(new SignInForm(authBL, inventoryBL));
     }
