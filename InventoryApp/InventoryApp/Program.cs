@@ -13,6 +13,21 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        try
+        {
+            using var testConn = DatabaseHelper.CreateConnection();
+            testConn.Open();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Cannot connect to SQL Server:\n{ex.Message}",
+                "Database Connection Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return;
+        }
+
         var authDL = new AuthDL();
         var authBL = new AuthBL(authDL);
 

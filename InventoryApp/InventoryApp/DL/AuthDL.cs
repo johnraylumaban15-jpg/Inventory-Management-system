@@ -1,87 +1,173 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Data;
 using InventoryApp.Models;
+using Microsoft.Data.SqlClient;
 
 namespace InventoryApp.DL;
 
 public class AuthDL
 {
-    private const string UsersFile = "users.json";
-
     public bool UsernameExists(string username)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        return users.Any(u => string.Equals(u.Username, username, StringComparison.OrdinalIgnoreCase));
+        const string sql = @"
+            SELECT COUNT(1)
+            FROM dbo.Users
+            WHERE LOWER(Username) = LOWER(@Username);";
+
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = username.Trim();
+
+        conn.Open();
+        int count = Convert.ToInt32(cmd.ExecuteScalar());
+        return count > 0;
     }
 
     public bool CreateUser(User user)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-
-        if (users.Any(u => string.Equals(u.Username, user.Username, StringComparison.OrdinalIgnoreCase)))
+        if (UsernameExists(user.Username))
             return false;
 
-        user.Id = users.Count == 0 ? 1 : users.Max(u => u.Id) + 1;
-        users.Add(user);
-        JsonStorageHelper.SaveList(UsersFile, users);
+        const string sql = @"
+            INSERT INTO dbo.Users (FullName, Username, PasswordHash, Role, AvatarPath)
+            OUTPUT INSERTED.Id
+            VALUES (@FullName, @Username, @PasswordHash, @Role, @AvatarPath);";
+
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 150).Value = user.FullName;
+        cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = user.Username;
+        cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 256).Value = user.PasswordHash;
+        cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 50).Value = user.Role;
+        cmd.Parameters.Add("@AvatarPath", SqlDbType.NVarChar, 500).Value =
+            string.IsNullOrWhiteSpace(user.AvatarPath) ? DBNull.Value : user.AvatarPath;
+
+        conn.Open();
+        object? idObj = cmd.ExecuteScalar();
+        if (idObj is null || idObj == DBNull.Value)
+            return false;
+
+        user.Id = Convert.ToInt32(idObj);
         return true;
     }
 
     public User? GetUserByUsername(string username)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        return users.FirstOrDefault(u => string.Equals(u.Username, username, StringComparison.OrdinalIgnoreCase));
+        const string sql = @"
+            SELECT TOP (1) Id, FullName, Username, PasswordHash, Role, AvatarPath
+            FROM dbo.Users
+            WHERE LOWER(Username) = LOWER(@Username);";
+
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = username.Trim();
+
+        conn.Open();
+        using SqlDataReader reader = cmd.ExecuteReader();
+        return reader.Read() ? MapUser(reader) : null;
     }
 
     public User? GetUserById(int userId)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        return users.FirstOrDefault(u => u.Id == userId);
+        const string sql = @"
+            SELECT TOP (1) Id, FullName, Username, PasswordHash, Role, AvatarPath
+            FROM dbo.Users
+            WHERE Id = @Id;";
+
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = userId;
+
+        conn.Open();
+        using SqlDataReader reader = cmd.ExecuteReader();
+        return reader.Read() ? MapUser(reader) : null;
     }
 
     public bool UpdateProfile(int userId, string fullName, string username)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        User? target = users.FirstOrDefault(u => u.Id == userId);
-        if (target is null)
-            return false;
+        const string checkSql = @"
+            SELECT COUNT(1)
+            FROM dbo.Users
+            WHERE LOWER(Username) = LOWER(@Username) AND Id <> @Id;";
 
-        bool duplicateUsername = users.Any(u =>
-            u.Id != userId &&
-            string.Equals(u.Username, username, StringComparison.OrdinalIgnoreCase));
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        conn.Open();
 
-        if (duplicateUsername)
-            return false;
+        using (SqlCommand checkCmd = new(checkSql, conn))
+        {
+            checkCmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = username.Trim();
+            checkCmd.Parameters.Add("@Id", SqlDbType.Int).Value = userId;
+            if (Convert.ToInt32(checkCmd.ExecuteScalar()) > 0)
+                return false;
+        }
 
-        target.FullName = fullName;
-        target.Username = username;
+        const string updateSql = @"
+            UPDATE dbo.Users
+            SET FullName = @FullName,
+                Username = @Username
+            WHERE Id = @Id;";
 
-        JsonStorageHelper.SaveList(UsersFile, users);
-        return true;
+        using SqlCommand cmd = new(updateSql, conn);
+        cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 150).Value = fullName;
+        cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = username;
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = userId;
+
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     public bool UpdateUser(User updatedUser)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        int index = users.FindIndex(u => u.Id == updatedUser.Id);
-        if (index < 0)
-            return false;
+        const string sql = @"
+            UPDATE dbo.Users
+            SET FullName = @FullName,
+                Username = @Username,
+                PasswordHash = @PasswordHash,
+                Role = @Role,
+                AvatarPath = @AvatarPath
+            WHERE Id = @Id;";
 
-        users[index] = updatedUser;
-        JsonStorageHelper.SaveList(UsersFile, users);
-        return true;
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = updatedUser.Id;
+        cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 150).Value = updatedUser.FullName;
+        cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 100).Value = updatedUser.Username;
+        cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 256).Value = updatedUser.PasswordHash;
+        cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 50).Value = updatedUser.Role;
+        cmd.Parameters.Add("@AvatarPath", SqlDbType.NVarChar, 500).Value =
+            string.IsNullOrWhiteSpace(updatedUser.AvatarPath) ? DBNull.Value : updatedUser.AvatarPath;
+
+        conn.Open();
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     public bool UpdatePasswordHash(int userId, string newPasswordHash)
     {
-        List<User> users = JsonStorageHelper.LoadList<User>(UsersFile);
-        User? target = users.FirstOrDefault(u => u.Id == userId);
-        if (target is null)
-            return false;
+        const string sql = @"
+            UPDATE dbo.Users
+            SET PasswordHash = @PasswordHash
+            WHERE Id = @Id;";
 
-        target.PasswordHash = newPasswordHash;
-        JsonStorageHelper.SaveList(UsersFile, users);
-        return true;
+        using SqlConnection conn = DatabaseHelper.CreateConnection();
+        using SqlCommand cmd = new(sql, conn);
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = userId;
+        cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 256).Value = newPasswordHash;
+
+        conn.Open();
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    private static User MapUser(SqlDataReader reader)
+    {
+        return new User
+        {
+            Id = reader.GetInt32(reader.GetOrdinal("Id")),
+            FullName = reader.GetString(reader.GetOrdinal("FullName")),
+            Username = reader.GetString(reader.GetOrdinal("Username")),
+            PasswordHash = reader.GetString(reader.GetOrdinal("PasswordHash")),
+            Role = reader.GetString(reader.GetOrdinal("Role")),
+            AvatarPath = reader.IsDBNull(reader.GetOrdinal("AvatarPath"))
+                ? null
+                : reader.GetString(reader.GetOrdinal("AvatarPath"))
+        };
     }
 }

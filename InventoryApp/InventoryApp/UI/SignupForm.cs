@@ -1,127 +1,116 @@
 ﻿using System;
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using InventoryApp.BL;
+using InventoryApp.DL;
 
 namespace InventoryApp.UI;
 
 public partial class SignUpForm : Form
 {
     private readonly AuthBL _authBL;
-
-    private readonly TextBox txtFullName = new();
-    private readonly TextBox txtUsername = new();
-    private readonly TextBox txtPassword = new();
-    private readonly ComboBox cmbRole = new();
-    private readonly Button btnCreateAccount = new();
-    private readonly Button btnCancel = new();
+    private readonly InventoryBL _inventoryBL;
 
     public SignUpForm(AuthBL authBL)
+        : this(authBL, new InventoryBL(new InventoryDL()))
     {
-        InitializeComponent();
+    }
+
+    public SignUpForm(AuthBL authBL, InventoryBL inventoryBL)
+    {
         _authBL = authBL;
-        BuildLayout();
+        _inventoryBL = inventoryBL;
+
+        InitializeComponent();
+
+        btnSignUp.Click += BtnSignUp_Click;
+        lnkBackToSignIn.LinkClicked += (_, _) => Close();
+        AcceptButton = btnSignUp;
     }
 
-    private void BuildLayout()
+    private void BtnSignUp_Click(object? sender, EventArgs e)
     {
-        Text = "StockBuddy - Create Account";
-        Size = new Size(460, 460);
-        StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(26, 23, 38);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
+        lblStatus.ForeColor = Color.FromArgb(248, 113, 113);
+        lblStatus.Text = string.Empty;
 
-        var lblTitle = new Label
-        {
-            Text = "Create Account",
-            Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            ForeColor = Color.White,
-            Location = new Point(28, 22),
-            AutoSize = true
-        };
-
-        var lblFullName = new Label { Text = "Full Name", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 176, 204), Location = new Point(28, 68), AutoSize = true };
-        txtFullName.Location = new Point(28, 90);
-        txtFullName.Size = new Size(388, 34);
-        StyleInput(txtFullName);
-
-        var lblUsername = new Label { Text = "Username", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 176, 204), Location = new Point(28, 134), AutoSize = true };
-        txtUsername.Location = new Point(28, 156);
-        txtUsername.Size = new Size(388, 34);
-        StyleInput(txtUsername);
-
-        var lblPassword = new Label { Text = "Password (min. 6 characters)", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 176, 204), Location = new Point(28, 200), AutoSize = true };
-        txtPassword.Location = new Point(28, 222);
-        txtPassword.Size = new Size(388, 34);
-        txtPassword.UseSystemPasswordChar = true;
-        StyleInput(txtPassword);
-
-        var lblRole = new Label { Text = "Role", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 176, 204), Location = new Point(28, 266), AutoSize = true };
-        cmbRole.Location = new Point(28, 288);
-        cmbRole.Size = new Size(388, 34);
-        cmbRole.DropDownStyle = ComboBoxStyle.DropDownList;
-        cmbRole.Font = new Font("Segoe UI", 10.5f);
-        cmbRole.BackColor = Color.FromArgb(44, 40, 62);
-        cmbRole.ForeColor = Color.White;
-        cmbRole.Items.AddRange(new object[] { "Staff", "Admin" });
-        cmbRole.SelectedIndex = 0;
-
-        btnCreateAccount.Text = "Sign Up";
-        btnCreateAccount.Location = new Point(28, 346);
-        btnCreateAccount.Size = new Size(186, 42);
-        StyleButton(btnCreateAccount, Color.FromArgb(124, 92, 230));
-        btnCreateAccount.Click += btnCreateAccount_Click;
-
-        btnCancel.Text = "Cancel";
-        btnCancel.Location = new Point(230, 346);
-        btnCancel.Size = new Size(186, 42);
-        StyleButton(btnCancel, Color.FromArgb(56, 51, 78));
-        btnCancel.Click += (s, e) => Close();
-
-        Controls.AddRange(new Control[]
-        {
-            lblTitle,
-            lblFullName, txtFullName,
-            lblUsername, txtUsername,
-            lblPassword, txtPassword,
-            lblRole, cmbRole,
-            btnCreateAccount, btnCancel
-        });
-    }
-
-    private static void StyleInput(TextBox box)
-    {
-        box.Font = new Font("Segoe UI", 10.5f);
-        box.BackColor = Color.FromArgb(44, 40, 62);
-        box.ForeColor = Color.White;
-        box.BorderStyle = BorderStyle.FixedSingle;
-    }
-
-    private static void StyleButton(Button btn, Color fill)
-    {
-        btn.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-        btn.ForeColor = Color.White;
-        btn.BackColor = fill;
-        btn.FlatStyle = FlatStyle.Flat;
-        btn.FlatAppearance.BorderSize = 0;
-        btn.Cursor = Cursors.Hand;
-    }
-
-    private void btnCreateAccount_Click(object? sender, EventArgs e)
-    {
+        string firstName = txtFirstName.Text.Trim();
+        string lastName = txtLastName.Text.Trim();
+        string fullName = $"{firstName} {lastName}".Trim();
+        string username = txtUsername.Text.Trim();
         string role = cmbRole.SelectedItem?.ToString() ?? "Staff";
-        var result = _authBL.SignUp(txtFullName.Text, txtUsername.Text, txtPassword.Text, role);
+        string password = txtPassword.Text;
+        string confirmPassword = txtConfirmPassword.Text;
+
+        if (string.IsNullOrWhiteSpace(firstName) ||
+            string.IsNullOrWhiteSpace(lastName) ||
+            string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(password))
+        {
+            lblStatus.Text = "Please fill in all required fields.";
+            return;
+        }
+
+        if (password != confirmPassword)
+        {
+            lblStatus.Text = "Passwords do not match.";
+            return;
+        }
+
+        var (success, message) = TryRegisterUser(fullName, username, password, role);
+        if (!success)
+        {
+            lblStatus.Text = string.IsNullOrWhiteSpace(message)
+                ? "Sign up failed. Check AuthBL method signature."
+                : message;
+            return;
+        }
 
         MessageBox.Show(
-            result.Message,
-            result.Success ? "Success" : "Sign Up Failed",
+            "Account created successfully. You can now sign in.",
+            "Sign Up",
             MessageBoxButtons.OK,
-            result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            MessageBoxIcon.Information);
 
-        if (result.Success)
+        Close();
+    }
+
+    private (bool Success, string Message) TryRegisterUser(string fullName, string username, string password, string role)
+    {
+        string[] candidateNames = ["Register", "SignUp", "CreateAccount", "RegisterUser"];
+        MethodInfo? method = null;
+
+        foreach (string name in candidateNames)
         {
-            Close();
+            method = typeof(AuthBL).GetMethod(name);
+            if (method is not null)
+                break;
         }
+
+        if (method is null)
+            return (false, "No registration method found in AuthBL.");
+
+        ParameterInfo[] parameters = method.GetParameters();
+        object?[] args = parameters.Length switch
+        {
+            3 => [fullName, username, password],
+            4 => [fullName, username, password, role],
+            _ => []
+        };
+
+        if (parameters.Length is not (3 or 4))
+            return (false, $"Unsupported AuthBL.{method.Name} parameter count.");
+
+        object? result = method.Invoke(_authBL, args);
+        if (result is null)
+            return (false, "Registration returned no result.");
+
+        Type resultType = result.GetType();
+        bool? success = resultType.GetProperty("Success")?.GetValue(result) as bool?
+            ?? resultType.GetField("Item1")?.GetValue(result) as bool?;
+        string? message = resultType.GetProperty("Message")?.GetValue(result) as string
+            ?? resultType.GetField("Item2")?.GetValue(result) as string;
+
+        return (success ?? false, message ?? string.Empty);
     }
 }
